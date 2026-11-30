@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local optional assets
+assets/effects/*
+assets/sounds/*
+!assets/effects/.gitkeep
+!assets/sounds/.gitkeep
