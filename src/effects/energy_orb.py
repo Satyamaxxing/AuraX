@@ -47,6 +47,39 @@ class ChaosParticle:
         return self.life > 0
 
 
+class SparkParticle:
+    """Small, bright sparks that flicker inside the palm energy."""
+
+    def __init__(self, x, y, hand_id, hand_size):
+        self.x = float(x)
+        self.y = float(y)
+
+        angle = random.uniform(0, math.pi * 2)
+        speed = random.uniform(0.25, 1.8)
+        self.vx = math.cos(angle) * speed
+        self.vy = math.sin(angle) * speed - random.uniform(0.2, 1.0)
+
+        self.life = 1.0
+        self.decay = random.uniform(0.055, 0.13)
+        self.base_size = random.uniform(0.7, max(1.2, hand_size * 0.075))
+        self.twinkle_speed = random.uniform(0.18, 0.55)
+        self.phase = random.uniform(0, math.pi * 2)
+        self.hand_id = hand_id
+
+    def update(self, frame_count):
+        self.x += self.vx
+        self.y += self.vy
+
+        self.vx *= 0.97
+        self.vy *= 0.97
+        self.life -= self.decay
+
+        flicker = 0.58 + 0.42 * abs(
+            math.sin(frame_count * self.twinkle_speed + self.phase)
+        )
+        return self.life > 0, flicker
+
+
 class EnergyOrb:
 
     def __init__(self, smoothing=0.38, render_scale=0.25):
@@ -56,6 +89,7 @@ class EnergyOrb:
 
         self.hand_positions = {}
         self.particles = []
+        self.sparkles = []
 
         self.plasma_buffer = None
         self.buffer_size = None
@@ -67,6 +101,7 @@ class EnergyOrb:
 
         # Prevent unlimited particle accumulation.
         self.max_particles = 600
+        self.max_sparkles = 180
 
     # ==================================================
     # GESTURE DETECTION
@@ -219,6 +254,101 @@ class EnergyOrb:
                 hand_id,
                 size_multiplier=0.35
             )
+
+
+    def _emit_inner_sparks(self, palm_center, hand_size, hand_id):
+        """Spawn sharp white-pink sparks within the palm's energy field."""
+        cx, cy = palm_center
+
+        # A few sparks per frame create continuous internal crackling.
+        for _ in range(random.randint(3, 5)):
+            angle = random.uniform(0, math.pi * 2)
+            radius = random.uniform(0, hand_size * 0.78)
+
+            x = cx + math.cos(angle) * radius
+            y = cy + math.sin(angle) * radius * 0.82
+
+            self.sparkles.append(
+                SparkParticle(x, y, hand_id, hand_size)
+            )
+
+        # Occasional brighter mini-bursts, rather than constant large flashes.
+        if random.random() < 0.10:
+            burst_angle = random.uniform(0, math.pi * 2)
+            burst_radius = random.uniform(0, hand_size * 0.42)
+            bx = cx + math.cos(burst_angle) * burst_radius
+            by = cy + math.sin(burst_angle) * burst_radius
+
+            for _ in range(random.randint(3, 5)):
+                self.sparkles.append(
+                    SparkParticle(bx, by, hand_id, hand_size * 1.25)
+                )
+
+    def _render_inner_sparks(self, frame, active_hand_ids):
+        """Render crisp spark cores and soft pink glow over the plasma."""
+        H, W = frame.shape[:2]
+        glow_layer = np.zeros_like(frame)
+        alive = []
+
+        scale = 1.0 / max(self.render_scale, 0.001)
+
+        for spark in self.sparkles:
+            if spark.hand_id not in active_hand_ids:
+                continue
+
+            is_alive, flicker = spark.update(self.frame_count)
+            if not is_alive:
+                continue
+
+            x = int(spark.x * scale)
+            y = int(spark.y * scale)
+
+            if not (0 <= x < W and 0 <= y < H):
+                continue
+
+            alpha = max(0.0, min(1.0, spark.life)) * flicker
+            radius = max(1, int(spark.base_size * scale * 0.48))
+
+            # Soft pink halo.
+            halo_radius = max(2, radius * 3)
+            cv2.circle(
+                glow_layer, (x, y), halo_radius,
+                (105, 75, 255), -1, cv2.LINE_AA
+            )
+
+            # Bright pink/red spark body.
+            cv2.circle(
+                frame, (x, y), max(1, radius * 2),
+                (145, 145, 255), -1, cv2.LINE_AA
+            )
+
+            # White-hot centre.
+            cv2.circle(
+                frame, (x, y), radius,
+                (235, 245, 255), -1, cv2.LINE_AA
+            )
+
+            # Tiny four-point glint on a subset of sparks.
+            if flicker > 0.82 and spark.base_size > 1.0:
+                length = max(2, radius * 3)
+                cv2.line(
+                    frame, (x - length, y), (x + length, y),
+                    (190, 205, 255), 1, cv2.LINE_AA
+                )
+                cv2.line(
+                    frame, (x, y - length), (x, y + length),
+                    (190, 205, 255), 1, cv2.LINE_AA
+                )
+
+            alive.append(spark)
+
+        self.sparkles = alive
+
+        # Blur only the halo layer so the white spark cores stay sharp.
+        glow_layer = cv2.GaussianBlur(glow_layer, (0, 0), 5)
+        frame = cv2.addWeighted(frame, 1.0, glow_layer, 0.48, 0)
+
+        return frame
 
     # ==================================================
     # PARTICLE RENDERING
@@ -418,6 +548,7 @@ class EnergyOrb:
         if not open_hand_ids:
 
             self.particles.clear()
+            self.sparkles.clear()
             self.hand_positions.clear()
 
             self.plasma_buffer.fill(0)
@@ -468,6 +599,9 @@ class EnergyOrb:
                 )
             )
 
+            # Bright internal sparkles around the palm.
+            self._emit_inner_sparks(points[9], hand_size, hand_id)
+
             # Emit particles from palm and fingertips.
             self._emit_hand_energy(
                 points,
@@ -488,6 +622,9 @@ class EnergyOrb:
             self.particles = self.particles[
                 -self.max_particles:
             ]
+
+        if len(self.sparkles) > self.max_sparkles:
+            self.sparkles = self.sparkles[-self.max_sparkles:]
 
         # --------------------------------------------------
         # UPDATE PLASMA
@@ -511,6 +648,18 @@ class EnergyOrb:
             interpolation=cv2.INTER_LINEAR
         )
 
+        # Blend plasma over camera frame first.
+        output_frame = cv2.add(
+            frame,
+            plasma_visual
+        )
+
+        # Crisp, flickering white-pink sparks inside the plasma.
+        output_frame = self._render_inner_sparks(
+            output_frame,
+            active_hand_ids
+        )
+
         # --------------------------------------------------
         # AMBIENT RED LIGHT
         # --------------------------------------------------
@@ -518,12 +667,6 @@ class EnergyOrb:
         intensity = min(
             1.0,
             len(self.particles) / 400.0
-        )
-
-        # Blend plasma over camera frame.
-        output_frame = cv2.add(
-            frame,
-            plasma_visual
         )
 
         if intensity > 0.05:
@@ -552,6 +695,7 @@ class EnergyOrb:
     def close(self):
 
         self.particles.clear()
+        self.sparkles.clear()
         self.hand_positions.clear()
 
         self.plasma_buffer = None
