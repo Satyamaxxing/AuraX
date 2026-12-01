@@ -32,12 +32,9 @@ class EnergyOrb:
     @staticmethod
     def _make_hand_mask(points, palm_width, width, height):
 
-        mask = np.zeros(
-            (height, width),
-            dtype=np.uint8
-        )
+        mask = np.zeros((height, width), dtype=np.uint8)
 
-        # Palm region only.
+        # Palm boundary.
         palm_ids = [0, 1, 5, 9, 13, 17]
 
         palm = np.array(
@@ -52,7 +49,7 @@ class EnergyOrb:
             cv2.LINE_AA
         )
 
-        # Five individual finger chains.
+        # Individual finger chains.
         finger_chains = [
             (1, 2, 3, 4),
             (5, 6, 7, 8),
@@ -69,7 +66,6 @@ class EnergyOrb:
         for chain in finger_chains:
 
             for i in range(len(chain) - 1):
-
                 cv2.line(
                     mask,
                     points[chain[i]],
@@ -88,8 +84,7 @@ class EnergyOrb:
                 cv2.LINE_AA
             )
 
-        # Wrist landmark is included as the hand boundary.
-        # Nothing is drawn below the wrist.
+        # Hand-only mask. No forearm extension.
         return mask
 
     @staticmethod
@@ -105,7 +100,7 @@ class EnergyOrb:
 
         H, W = frame.shape[:2]
 
-        # Low-resolution VFX working buffer.
+        # Low-resolution VFX buffer.
         scale = self.render_scale
 
         sw = max(1, int(W * scale))
@@ -127,6 +122,9 @@ class EnergyOrb:
 
         for hand_id, landmarks in enumerate(hands):
 
+            if len(landmarks) < 21:
+                continue
+
             active_hands.add(hand_id)
 
             points = [
@@ -136,14 +134,11 @@ class EnergyOrb:
 
             # Smooth landmark movement.
             points = [
-                self._smooth(
-                    (hand_id, i),
-                    point
-                )
+                self._smooth((hand_id, i), point)
                 for i, point in enumerate(points)
             ]
 
-            # Palm width.
+            # Calculate palm width.
             palm_width = max(
                 8.0,
                 float(
@@ -154,10 +149,7 @@ class EnergyOrb:
                 )
             )
 
-            # ------------------------------------------------
-            # 1. Hand-only silhouette
-            # ------------------------------------------------
-
+            # Hand-only silhouette.
             current_hand_mask = self._make_hand_mask(
                 points,
                 palm_width,
@@ -170,13 +162,10 @@ class EnergyOrb:
                 current_hand_mask
             )
 
-            # ------------------------------------------------
-            # 2. Plasma cloud around hand
-            # ------------------------------------------------
-
+            # Expand mask to create surrounding plasma.
             cloud_radius = max(
                 5,
-                int(palm_width * 0.48)
+                int(palm_width * 0.42)
             )
 
             kernel_size = cloud_radius * 2 + 1
@@ -196,21 +185,22 @@ class EnergyOrb:
                 expanded
             )
 
-            # Individual fingertip energy clouds.
+            # Natural energy pulse.
             pulse = (
-                0.90
-                + 0.10 * math.sin(
-                    elapsed_time * 5.5 + hand_id
+                0.92
+                + 0.08 * math.sin(
+                    elapsed_time * 4.5 + hand_id
                 )
             )
 
+            # Fingertip energy.
             for tip_id in (4, 8, 12, 16, 20):
 
                 x, y = points[tip_id]
 
                 radius = max(
                     3,
-                    int(palm_width * 0.30 * pulse)
+                    int(palm_width * 0.23 * pulse)
                 )
 
                 cv2.circle(
@@ -222,66 +212,58 @@ class EnergyOrb:
                     cv2.LINE_AA
                 )
 
-                # Bright fingertip core.
+                # Smaller, controlled energy core.
                 hot_radius = max(
-                    2,
-                    int(palm_width * 0.095 * pulse)
+                    1,
+                    int(palm_width * 0.045 * pulse)
                 )
 
+                # Deep crimson outer energy.
                 cv2.circle(
                     hot_layer,
                     (x, y),
                     hot_radius * 4,
-                    (65, 35, 255),
+                    (8, 5, 145),
                     -1,
                     cv2.LINE_AA
                 )
 
+                # Red inner energy.
                 cv2.circle(
                     hot_layer,
                     (x, y),
                     hot_radius * 2,
-                    (160, 110, 255),
+                    (20, 12, 205),
                     -1,
                     cv2.LINE_AA
                 )
 
+                # Small white-hot centre.
                 cv2.circle(
                     hot_layer,
                     (x, y),
                     hot_radius,
-                    (240, 230, 255),
+                    (185, 190, 255),
                     -1,
                     cv2.LINE_AA
                 )
 
-            # ------------------------------------------------
-            # 3. Bright palm energy core
-            # ------------------------------------------------
-
+            # Palm energy centre.
             center = (
-                int(
-                    np.mean(
-                        [points[i][0] for i in (0, 5, 9, 13, 17)]
-                    )
-                ),
-                int(
-                    np.mean(
-                        [points[i][1] for i in (0, 5, 9, 13, 17)]
-                    )
-                )
+                int(np.mean([points[i][0] for i in (0, 5, 9, 13, 17)])),
+                int(np.mean([points[i][1] for i in (0, 5, 9, 13, 17)]))
             )
 
             core_radius = max(
-                3,
-                int(palm_width * 0.16 * pulse)
+                2,
+                int(palm_width * 0.09 * pulse)
             )
 
             cv2.circle(
                 hot_layer,
                 center,
                 core_radius * 4,
-                (60, 25, 255),
+                (8, 4, 155),
                 -1,
                 cv2.LINE_AA
             )
@@ -290,7 +272,7 @@ class EnergyOrb:
                 hot_layer,
                 center,
                 core_radius * 2,
-                (175, 115, 255),
+                (20, 12, 210),
                 -1,
                 cv2.LINE_AA
             )
@@ -299,32 +281,29 @@ class EnergyOrb:
                 hot_layer,
                 center,
                 core_radius,
-                (245, 235, 255),
+                (195, 200, 255),
                 -1,
                 cv2.LINE_AA
             )
 
-        # Remove stale hand tracking positions.
+        # Remove stale tracking positions.
         self.hand_positions = {
             key: value
             for key, value in self.hand_positions.items()
             if key[0] in active_hands
         }
 
-        # ------------------------------------------------
-        # 4. Multi-layer plasma bloom
-        # ------------------------------------------------
-
         if active_hands:
 
+            # Multi-layer plasma bloom.
             wide_glow = self._blur(
                 aura_mask,
-                max(5, int(min(sw, sh) * 0.10))
+                max(5, int(min(sw, sh) * 0.09))
             )
 
             medium_glow = self._blur(
                 aura_mask,
-                7
+                6
             )
 
             sharp_glow = self._blur(
@@ -332,37 +311,37 @@ class EnergyOrb:
                 2
             )
 
-            # Red / pink / white plasma.
+            # BGR plasma: deep red dominant.
             plasma = np.zeros(
                 (sh, sw, 3),
                 dtype=np.uint8
             )
 
             plasma[:, :, 0] = np.clip(
-                wide_glow.astype(np.float32) * 0.40,
-                0, 255
+                wide_glow.astype(np.float32) * 0.08,
+                0,
+                255
             ).astype(np.uint8)
 
             plasma[:, :, 1] = np.clip(
-                medium_glow.astype(np.float32) * 0.65,
-                0, 255
+                medium_glow.astype(np.float32) * 0.12,
+                0,
+                255
             ).astype(np.uint8)
 
             plasma[:, :, 2] = np.clip(
-                sharp_glow.astype(np.float32) * 1.25,
-                0, 255
+                sharp_glow.astype(np.float32) * 0.65,
+                0,
+                255
             ).astype(np.uint8)
 
-            # Bright energy bloom.
+            # Softer red bloom around energy points.
             hot_bloom = self._blur(
                 hot_layer,
                 5
             )
 
-            # ------------------------------------------------
-            # 5. Upscale VFX layers
-            # ------------------------------------------------
-
+            # Upscale effects.
             plasma = cv2.resize(
                 plasma,
                 (W, H),
@@ -381,15 +360,39 @@ class EnergyOrb:
                 interpolation=cv2.INTER_LINEAR
             )
 
-            # ------------------------------------------------
-            # 6. Composite
-            # ------------------------------------------------
+            full_hand_mask = cv2.resize(
+                hand_mask,
+                (W, H),
+                interpolation=cv2.INTER_LINEAR
+            )
 
+            # Subtle crimson tint on the hand itself.
+            red_tint = np.zeros_like(frame)
+            red_tint[:] = (12, 5, 65)
+
+            tint_alpha = (
+                full_hand_mask.astype(np.float32) / 255.0
+            ) * 0.16
+
+            frame_float = frame.astype(np.float32)
+
+            frame = (
+                frame_float * (1.0 - tint_alpha[:, :, None])
+                + red_tint.astype(np.float32) * tint_alpha[:, :, None]
+            )
+
+            frame = np.clip(
+                frame,
+                0,
+                255
+            ).astype(np.uint8)
+
+            # Controlled plasma blending.
             frame = cv2.addWeighted(
                 frame,
                 1.0,
                 plasma,
-                0.90,
+                0.48,
                 0
             )
 
@@ -397,7 +400,7 @@ class EnergyOrb:
                 frame,
                 1.0,
                 hot_bloom,
-                0.85,
+                0.30,
                 0
             )
 
@@ -405,23 +408,8 @@ class EnergyOrb:
                 frame,
                 1.0,
                 hot_layer,
-                0.75,
+                0.35,
                 0
             )
-
-        # ------------------------------------------------
-        # 7. Subtle screen-wide red atmosphere
-        # ------------------------------------------------
-
-        ambient = np.zeros_like(frame)
-        ambient[:] = (8, 5, 30)
-
-        frame = cv2.addWeighted(
-            frame,
-            0.97,
-            ambient,
-            0.03,
-            0
-        )
 
         return frame
