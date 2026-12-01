@@ -14,11 +14,11 @@ class ChaosParticle:
         self.y = float(y)
 
         # Upward movement with sideways variation.
-        self.vx = random.uniform(-1.5, 1.5)
-        self.vy = random.uniform(-2.5, 0.5)
+        self.vx = random.uniform(-1.3, 1.3)
+        self.vy = random.uniform(-2.2, 0.4)
 
         self.life = 1.0
-        self.decay = random.uniform(0.025, 0.055)
+        self.decay = random.uniform(0.03, 0.06)
 
         self.size = random.uniform(
             max(1.0, size_base * 0.5),
@@ -241,7 +241,7 @@ class EnergyOrb:
 
             radius = random.uniform(
                 0,
-                hand_size * 0.5
+                hand_size * 0.45
             )
 
             offset_x = math.cos(angle) * radius
@@ -263,7 +263,7 @@ class EnergyOrb:
         # A few sparks per frame create continuous internal crackling.
         for _ in range(random.randint(3, 5)):
             angle = random.uniform(0, math.pi * 2)
-            radius = random.uniform(0, hand_size * 0.78)
+            radius = random.uniform(0, hand_size * 0.70)
 
             x = cx + math.cos(angle) * radius
             y = cy + math.sin(angle) * radius * 0.82
@@ -500,7 +500,7 @@ class EnergyOrb:
         # Original reference's soft plasma trail.
         self.plasma_buffer = cv2.GaussianBlur(
             self.plasma_buffer,
-            (7, 7),
+            (5, 5),
             0
         )
 
